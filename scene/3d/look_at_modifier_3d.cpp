@@ -159,6 +159,10 @@ bool LookAtModifier3D::is_relative() const {
 	return relative;
 }
 
+Quaternion LookAtModifier3D::get_target_rotation() const {
+    return target_rotation;
+}
+
 void LookAtModifier3D::set_target_node(const NodePath &p_target_node) {
 	if (target_node != p_target_node) {
 		init_transition();
@@ -413,6 +417,8 @@ void LookAtModifier3D::_bind_methods() {
 	ClassDB::bind_method(D_METHOD("set_relative", "enabled"), &LookAtModifier3D::set_relative);
 	ClassDB::bind_method(D_METHOD("is_relative"), &LookAtModifier3D::is_relative);
 
+	ClassDB::bind_method(D_METHOD("get_target_rotation"), &LookAtModifier3D::get_target_rotation);
+
 	ClassDB::bind_method(D_METHOD("set_origin_safe_margin", "margin"), &LookAtModifier3D::set_origin_safe_margin);
 	ClassDB::bind_method(D_METHOD("get_origin_safe_margin"), &LookAtModifier3D::get_origin_safe_margin);
 	ClassDB::bind_method(D_METHOD("set_origin_from", "origin_from"), &LookAtModifier3D::set_origin_from);
@@ -595,6 +601,8 @@ void LookAtModifier3D::_process_modification(double p_delta) {
 			}
 		}
 	}
+
+	target_rotation = destination;
 
 	// Do time-based interpolation.
 	if (remaining > 0) {

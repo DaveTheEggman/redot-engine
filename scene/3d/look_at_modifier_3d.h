@@ -102,6 +102,8 @@ private:
 	Quaternion prev_q;
 	/// @}
 
+	Quaternion target_rotation;
+
 	float remaining = 0;
 	float time_step = 1.0;
 
@@ -136,6 +138,8 @@ public:
 	bool is_using_secondary_rotation() const;
 	void set_relative(bool p_enabled);
 	bool is_relative() const;
+
+	Quaternion get_target_rotation() const;
 
 	void set_origin_from(OriginFrom p_origin_from);
 	OriginFrom get_origin_from() const;
