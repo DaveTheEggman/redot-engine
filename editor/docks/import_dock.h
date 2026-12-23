@@ -49,6 +49,7 @@
 #include "scene/gui/option_button.h"
 #include "scene/gui/popup_menu.h"
 
+class EditorFileDialog;
 class ImportDockParameters;
 class VBoxContainer;
 
@@ -77,6 +78,14 @@ class ImportDock : public EditorDock {
 	VBoxContainer *content = nullptr;
 	Label *select_a_resource = nullptr;
 
+	EditorFileDialog *profile_save_dialog = nullptr;
+	EditorFileDialog *profile_open_dialog = nullptr;
+
+	bool profile_assign_to_directory = false;
+
+	void _save_profile_selected(const String &p_path);
+	void _assign_profile_selected(const String &p_path);
+
 	void _preset_selected(int p_idx);
 	void _importer_selected(int i_idx);
 	void _update_options(const String &p_path, const Ref<ConfigFile> &p_config = Ref<ConfigFile>());
@@ -96,6 +105,15 @@ class ImportDock : public EditorDock {
 		ITEM_SET_AS_DEFAULT = 100,
 		ITEM_LOAD_DEFAULT,
 		ITEM_CLEAR_DEFAULT,
+		ITEM_SAVE_PROFILE,
+		ITEM_ASSIGN_PROFILE_FILES,
+		ITEM_ASSIGN_PROFILE_DIRECTORY,
+		ITEM_CLEAR_PROFILE_FILES,
+		ITEM_CLEAR_PROFILE_DIRECTORY,
+		ITEM_APPLY_PROFILE,
+		ITEM_EDIT_PROFILE,
+		ITEM_SAVE_ASSET_OVERRIDES,
+		ITEM_CLEAR_ASSET_OVERRIDES,
 	};
 
 private:

@@ -66,6 +66,7 @@
 #ifndef DISABLE_DEPRECATED
 #include "editor/import/resource_importer_animated_texture.h"
 #endif
+#include "editor/import/import_profile.h"
 #include "editor/import/resource_importer_bitmask.h"
 #include "editor/import/resource_importer_bmfont.h"
 #include "editor/import/resource_importer_csv_translation.h"
@@ -208,6 +209,7 @@ void register_editor_types() {
 	GDREGISTER_ABSTRACT_CLASS(EditorDebuggerSession);
 
 	// Required to document import options in the class reference.
+	GDREGISTER_CLASS(ImportProfile);
 	GDREGISTER_CLASS(ResourceImporterBitMap);
 	GDREGISTER_CLASS(ResourceImporterBMFont);
 	GDREGISTER_CLASS(ResourceImporterCSVTranslation);

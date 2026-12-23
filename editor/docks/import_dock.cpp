@@ -39,10 +39,15 @@
 #include "import_dock.h"
 
 #include "core/config/project_settings.h"
+#include "core/io/resource_loader.h"
+#include "core/io/resource_saver.h"
 #include "editor/editor_node.h"
 #include "editor/editor_scene_manager.h"
 #include "editor/editor_string_names.h"
 #include "editor/editor_undo_redo_manager.h"
+#include "editor/gui/editor_file_dialog.h"
+#include "editor/import/import_profile.h"
+#include "editor/import/import_profile_manager.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/settings/editor_command_palette.h"
 #include "editor/settings/editor_settings.h"
@@ -388,6 +393,7 @@ void ImportDock::_update_preset_menu() {
 		preset->hide();
 		return;
 	}
+
 	preset->show();
 
 	if (params->importer->get_preset_count() <= 0) {
@@ -399,12 +405,34 @@ void ImportDock::_update_preset_menu() {
 	}
 
 	preset->get_popup()->add_separator();
+
 	preset->get_popup()->add_item(vformat(TTR("Set as Default for '%s'"), params->importer->get_visible_name()), ITEM_SET_AS_DEFAULT);
+
 	if (ProjectSettings::get_singleton()->has_setting("importer_defaults/" + params->importer->get_importer_name())) {
 		preset->get_popup()->add_item(TTRC("Load Default"), ITEM_LOAD_DEFAULT);
 		preset->get_popup()->add_separator();
 		preset->get_popup()->add_item(vformat(TTR("Clear Default for '%s'"), params->importer->get_visible_name()), ITEM_CLEAR_DEFAULT);
 	}
+
+	preset->get_popup()->add_separator();
+	preset->get_popup()->add_item(TTRC("Save Current Settings as Import Profile..."), ITEM_SAVE_PROFILE);
+	preset->get_popup()->add_item(TTRC("Assign Import Profile to Selected Files..."), ITEM_ASSIGN_PROFILE_FILES);
+	preset->get_popup()->add_item(TTRC("Assign Import Profile to Containing Folder..."), ITEM_ASSIGN_PROFILE_DIRECTORY);
+
+	preset->get_popup()->add_separator();
+	preset->get_popup()->add_item(TTRC("Clear Profile Assignment for Selected Files"), ITEM_CLEAR_PROFILE_FILES);
+	preset->get_popup()->add_item(TTRC("Clear Profile Assignment for Containing Folder"), ITEM_CLEAR_PROFILE_DIRECTORY);
+
+	preset->get_popup()->add_separator();
+	preset->get_popup()->add_item(TTRC("Apply Assigned Import Profile"), ITEM_APPLY_PROFILE);
+
+	preset->get_popup()->add_separator();
+
+	preset->get_popup()->add_item(TTRC("Edit Assigned Import Profile"), ITEM_EDIT_PROFILE);
+
+	preset->get_popup()->add_item(TTRC("Save Current Settings as Asset Overrides"), ITEM_SAVE_ASSET_OVERRIDES);
+
+	preset->get_popup()->add_item(TTRC("Clear Asset Overrides"), ITEM_CLEAR_ASSET_OVERRIDES);
 }
 
 void ImportDock::_importer_selected(int i_idx) {
@@ -479,6 +507,123 @@ void ImportDock::_preset_selected(int p_idx) {
 			ProjectSettings::get_singleton()->set(setting_name, Variant());
 			ProjectSettings::get_singleton()->save();
 			_update_preset_menu();
+		} break;
+		case ITEM_SAVE_PROFILE: {
+			if (params->paths.is_empty() || params->importer.is_null()) {
+				break;
+			}
+
+			profile_save_dialog->set_current_dir(params->paths[0].get_base_dir());
+			profile_save_dialog->set_current_file("import_profile.tres");
+			profile_save_dialog->popup_file_dialog();
+		} break;
+		case ITEM_ASSIGN_PROFILE_FILES: {
+			profile_assign_to_directory = false;
+
+			profile_open_dialog->set_title(TTR("Assign Import Profile to Selected Files"));
+			profile_open_dialog->set_current_dir(params->paths.is_empty() ? "res://" : params->paths[0].get_base_dir());
+
+			profile_open_dialog->popup_file_dialog();
+		} break;
+		case ITEM_ASSIGN_PROFILE_DIRECTORY: {
+			if (params->paths.is_empty()) {
+				break;
+			}
+
+			profile_assign_to_directory = true;
+
+			profile_open_dialog->set_title(TTR("Assign Import Profile to Containing Folder"));
+			profile_open_dialog->set_current_dir(params->paths[0].get_base_dir());
+
+			profile_open_dialog->popup_file_dialog();
+		} break;
+		case ITEM_CLEAR_PROFILE_FILES: {
+			for (const String &path : params->paths) {
+				Error err = ImportProfileManager::clear_profile_assignment(path);
+
+				if (err != OK) {
+					ERR_PRINT(vformat("Failed to clear Import Profile assignment for '%s'. Error: %d", path, err));
+				}
+			}
+		} break;
+		case ITEM_CLEAR_PROFILE_DIRECTORY: {
+			if (params->paths.is_empty()) {
+				break;
+			}
+
+			String directory = params->paths[0].get_base_dir();
+
+			Error err = ImportProfileManager::clear_profile_assignment(directory);
+
+			if (err != OK) {
+				ERR_PRINT(vformat("Failed to clear Import Profile assignment for '%s'. Error: %d", directory, err));
+			}
+		} break;
+		case ITEM_APPLY_PROFILE: {
+			Error err = ImportProfileManager::apply_profile_to_files(params->paths);
+
+			if (err != OK) {
+				ERR_PRINT("Could not apply an Import Profile. Check that a compatible profile is assigned.");
+			}
+
+			_set_dirty(false);
+		} break;
+		case ITEM_EDIT_PROFILE: {
+			if (params->paths.is_empty() || params->importer.is_null()) {
+				break;
+			}
+
+			String profile_path = ImportProfileManager::get_profile_path_for_path(params->paths[0], params->importer->get_importer_name());
+
+			if (profile_path.is_empty()) {
+				ERR_PRINT("No compatible Import Profile is assigned to this asset or its parent folders.");
+				break;
+			}
+
+			Ref<ImportProfile> profile = ResourceLoader::load(profile_path, "ImportProfile");
+
+			if (profile.is_null()) {
+				ERR_PRINT(vformat("Could not load Import Profile: '%s'", profile_path));
+				break;
+			}
+
+			EditorSceneManager::get_singleton()->edit_resource(profile);
+		} break;
+		case ITEM_SAVE_ASSET_OVERRIDES: {
+			if (params->paths.size() != 1 || params->importer.is_null()) {
+				ERR_PRINT("Asset overrides can only be saved for one selected asset at a time.");
+				break;
+			}
+
+			Dictionary overrides;
+
+			for (const PropertyInfo &E : params->properties) {
+				if (E.name == "_subresources" || (E.usage & PROPERTY_USAGE_NO_EDITOR)) {
+					continue;
+				}
+
+				if (params->values.has(E.name)) {
+					overrides[E.name] = params->values[E.name];
+				}
+			}
+
+			Error err = ImportProfileManager::set_asset_overrides(params->paths[0], params->importer->get_importer_name(), overrides);
+
+			if (err != OK) {
+				ERR_PRINT("Failed to save asset import overrides.");
+			}
+		} break;
+		case ITEM_CLEAR_ASSET_OVERRIDES: {
+			if (params->paths.size() != 1) {
+				ERR_PRINT("Select exactly one asset to clear its overrides.");
+				break;
+			}
+
+			Error err = ImportProfileManager::clear_asset_overrides(params->paths[0]);
+
+			if (err != OK) {
+				ERR_PRINT("Failed to clear asset import overrides.");
+			}
 		} break;
 		default: {
 			List<ResourceImporter::ImportOption> options;
@@ -700,6 +845,99 @@ void ImportDock::_reimport() {
 	_set_dirty(false);
 }
 
+void ImportDock::_save_profile_selected(const String &p_path) {
+	if (params->importer.is_null()) {
+		return;
+	}
+
+	Ref<ImportProfile> profile;
+	profile.instantiate();
+
+	profile->set_importer_name(params->importer->get_importer_name());
+
+	Dictionary profile_options;
+
+	for (const PropertyInfo &E : params->properties) {
+		// Subresource IDs are specific to an individual imported asset.
+		// They must not be copied into reusable profiles.
+		if (E.name == "_subresources") {
+			continue;
+		}
+
+		// Internal importer options should not become profile settings.
+		if (E.usage & PROPERTY_USAGE_NO_EDITOR) {
+			continue;
+		}
+
+		if (!params->values.has(E.name)) {
+			continue;
+		}
+
+		profile_options[E.name] = params->values[E.name];
+	}
+
+	profile->set_options(profile_options);
+
+	Error err = ResourceSaver::save(profile, p_path, ResourceSaver::FLAG_CHANGE_PATH);
+
+	if (err != OK) {
+		ERR_PRINT(vformat("Failed to save Import Profile at '%s'. Error: %d", p_path, err));
+		return;
+	}
+
+	// Saving a profile from the Import Dock also assigns it to the
+	// currently selected assets, making the workflow immediately useful.
+	for (const String &path : params->paths) {
+		err = ImportProfileManager::assign_profile(path, profile);
+
+		if (err != OK) {
+			ERR_PRINT(vformat("Failed to assign Import Profile to '%s'. Error: %d", path, err));
+		}
+	}
+}
+
+void ImportDock::_assign_profile_selected(const String &p_path) {
+	Ref<ImportProfile> profile = ResourceLoader::load(p_path, "ImportProfile");
+
+	if (profile.is_null()) {
+		ERR_PRINT(vformat("Failed to load Import Profile: '%s'", p_path));
+		return;
+	}
+
+	if (params->importer.is_null()) {
+		return;
+	}
+
+	if (profile->get_importer_name() != params->importer->get_importer_name()) {
+		ERR_PRINT(vformat("Import Profile uses importer '%s', but the selected assets use '%s'.", profile->get_importer_name(), params->importer->get_importer_name()));
+		return;
+	}
+
+	if (profile_assign_to_directory) {
+		if (params->paths.is_empty()) {
+			return;
+		}
+
+		String directory = params->paths[0].get_base_dir();
+
+		Error err = ImportProfileManager::assign_profile(directory, profile);
+
+		if (err != OK) {
+			ERR_PRINT(vformat("Failed to assign Import Profile to directory '%s'. Error: %d", directory, err));
+		}
+
+		return;
+	}
+
+	for (const String &path : params->paths) {
+		Error err = ImportProfileManager::assign_profile(path, profile);
+
+		if (err != OK) {
+			ERR_PRINT(vformat("Failed to assign Import Profile to '%s'. Error: %d", path, err));
+		}
+	}
+}
+
 void ImportDock::_notification(int p_what) {
 	switch (p_what) {
 		case EditorSettings::NOTIFICATION_EDITOR_SETTINGS_CHANGED: {
@@ -825,6 +1063,23 @@ ImportDock::ImportDock() {
 	label_warning = memnew(Label(TTRC("WARNING: Assets exist that use this resource. They may stop loading properly after changing type.")));
 	vbc_confirm->add_child(label_warning);
 	reimport_confirm->add_child(vbc_confirm);
+
+	profile_save_dialog = memnew(EditorFileDialog);
+	profile_save_dialog->set_title(TTRC("Save Import Profile"));
+	profile_save_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
+	profile_save_dialog->set_file_mode(EditorFileDialog::FILE_MODE_SAVE_FILE);
+	profile_save_dialog->add_filter("*.tres", TTRC("Text Resource"));
+	profile_save_dialog->add_filter("*.res", TTRC("Binary Resource"));
+	profile_save_dialog->connect("file_selected", callable_mp(this, &ImportDock::_save_profile_selected));
+	add_child(profile_save_dialog);
+
+	profile_open_dialog = memnew(EditorFileDialog);
+	profile_open_dialog->set_title(TTRC("Select Import Profile"));
+	profile_open_dialog->set_access(EditorFileDialog::ACCESS_RESOURCES);
+	profile_open_dialog->set_file_mode(EditorFileDialog::FILE_MODE_OPEN_FILE);
+	profile_open_dialog->add_filter("*.tres,*.res", TTRC("Import Profiles"));
+	profile_open_dialog->connect("file_selected", callable_mp(this, &ImportDock::_assign_profile_selected));
+	add_child(profile_open_dialog);
 
 	params = memnew(ImportDockParameters);
 

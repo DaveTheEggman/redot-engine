@@ -45,10 +45,12 @@
 #include "core/io/resource_saver.h"
 #include "core/object/worker_thread_pool.h"
 #include "core/os/os.h"
+#include "core/templates/hash_map.h"
 #include "core/variant/variant_parser.h"
 #include "editor/doc/editor_help.h"
 #include "editor/editor_node.h"
 #include "editor/file_system/editor_paths.h"
+#include "editor/import/import_profile_manager.h"
 #include "editor/inspector/editor_resource_preview.h"
 #include "editor/plugins/editor_plugin_manager.h"
 #include "editor/script/script_editor_plugin.h"
@@ -2914,6 +2916,25 @@ Error EditorFileSystem::_reimport_file(const String &p_file, const HashMap<Strin
 		}
 	}
 
+	if (load_default) {
+		Dictionary profile_options = ImportProfileManager::get_profile_options_for_path(p_file, importer->get_importer_name());
+
+		for (const ResourceImporter::ImportOption &E : opts) {
+			if (!profile_options.has(E.option.name)) {
+				continue;
+			}
+
+			Variant value = profile_options[E.option.name];
+
+			// Ignore values that don't match the importer's expected type.
+			if (E.default_value.get_type() != Variant::NIL && value.get_type() != E.default_value.get_type()) {
+				continue;
+			}
+
+			params[E.option.name] = value;
+		}
+	}
+
 	if (uid == ResourceUID::INVALID_ID) {
 		uid = ResourceUID::get_singleton()->create_id_for_path(p_file);
 	}
@@ -3781,6 +3802,7 @@ EditorFileSystem::EditorFileSystem() {
 	use_threads = true;
 #endif
 
+	ImportProfileManager::initialize();
 	ResourceLoader::import = _resource_import;
 	reimport_on_missing_imported_files = GLOBAL_GET("editor/import/reimport_missing_imported_files");
 	singleton = this;
